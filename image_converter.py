@@ -146,7 +146,7 @@ def probe_image(path):
             exif = im.getexif()
             if exif.get(ORIENTATION) in (5, 6, 7, 8):  # rotated 90°: shown the other way round
                 w, h = h, w
-            info.update(width=w, height=h, frames=getattr(im, "n_frames", 1),
+            info.update(width=w, height=h, frames=1 if im.format == "MPO" else getattr(im, "n_frames", 1),
                         gps=bool(exif.get_ifd(GPS_IFD)) or b"GPSLatitude" in xmp_bytes(im))
     except Exception as e:
         info["error"] = explain_error(e)
@@ -242,9 +242,12 @@ def convert_image(src, s, check_cancel):
     """
     fmt = s["fmt"]
     with Image.open(src) as im:
-        src_fmt = {"JPEG": "JPG", "PNG": "PNG", "WEBP": "WebP"}.get(im.format)
-        animated = getattr(im, "n_frames", 1) > 1
-        if animated:
+        # MPO is a JPEG with extra pictures after it (many phones save photos this way: a
+        # preview, a depth or brightness map). The first is the photo; it isn't an animation.
+        src_fmt = {"JPEG": "JPG", "MPO": "JPG", "PNG": "PNG", "WEBP": "WebP"}.get(im.format)
+        frames = getattr(im, "n_frames", 1)
+        animated = frames > 1 and im.format != "MPO"
+        if frames > 1:
             im.seek(0)
         im.load()
         raw_exif = im.info.get("exif")
