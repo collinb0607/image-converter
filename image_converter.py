@@ -207,7 +207,15 @@ def prepare_mode(im, fmt):
 
 
 def scaled(im, scale):
+    """Resize smoothly. Pillow can only pick the nearest pixel in palette and 1-bit images
+    (an average of two palette numbers is meaningless), so those are resized in full color;
+    a palette one then goes back to 256 colors, to stay a small file."""
     w, h = max(1, round(im.width * scale)), max(1, round(im.height * scale))
+    if im.mode == "P":
+        alpha = "transparency" in im.info or im.palette.mode == "RGBA"
+        return quantize(scaled(im.convert("RGBA" if alpha else "RGB"), scale))
+    if im.mode == "1":
+        im = im.convert("L")
     return im.resize((w, h), Image.Resampling.LANCZOS, reducing_gap=3.0)
 
 
