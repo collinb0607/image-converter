@@ -188,7 +188,9 @@ def prepare_mode(im, fmt):
         # 16-bit or 32-bit grayscale: scale down to 8-bit (a plain convert would clip it to white).
         div = 256 if im.mode.startswith("I;16") else 1
         im = im.convert("I").point(lambda v: v / div).convert("L")
-    has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
+    # Besides an alpha channel, a PNG can name one color (or palette entries) as transparent.
+    keyed = "transparency" in im.info
+    has_alpha = im.mode in ("RGBA", "LA", "PA") or keyed
     if fmt == "JPG":
         if has_alpha:
             rgba = im.convert("RGBA")
@@ -197,8 +199,10 @@ def prepare_mode(im, fmt):
             return bg
         return im if im.mode in ("RGB", "L") else im.convert("RGB")
     if fmt == "WebP":
-        return im if im.mode in ("RGB", "RGBA") else im.convert("RGBA" if has_alpha else "RGB")
+        return im if im.mode in ("RGB", "RGBA") and not keyed else im.convert("RGBA" if has_alpha else "RGB")
     # PNG stores most modes; anything else (CMYK, 32-bit, ...) becomes RGB(A).
+    if keyed and im.mode != "P":
+        return im.convert("RGBA")
     return im if im.mode in ("1", "L", "LA", "P", "RGB", "RGBA") else im.convert("RGBA" if has_alpha else "RGB")
 
 
@@ -253,8 +257,9 @@ def convert_image(src, s, check_cancel):
         if before == "CMYK" or (before in ("1", "L", "LA") and im.mode not in ("1", "L", "LA")):
             icc = None  # a CMYK or grayscale color profile doesn't fit the RGB pixels they become
         # Only metadata passed to save() below is written. Clear what Pillow
-        # read, so nothing (like XMP, which can also hold GPS) slips through.
-        im.info = {}
+        # read, so nothing (like XMP, which can also hold GPS) slips through. (A palette's
+        # transparent colors are part of the picture, though Pillow keeps them there too.)
+        im.info = {k: v for k, v in im.info.items() if k == "transparency" and im.mode == "P"}
 
     max_side = s["max_side"]
     if fmt == "WebP":
