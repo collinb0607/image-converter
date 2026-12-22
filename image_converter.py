@@ -938,8 +938,12 @@ class ConverterApp:
                     strip_all=self.v["strip_all"].get())
 
     def _plan_outputs(self, todo, s):
-        """Decide each image's output path and format. Never the source file itself,
-        and never two inputs writing the same output (e.g. a.png and a.heic → a.jpg)."""
+        """Decide each image's output path and format. Never a file in the list (its own
+        source, or another one: a.png → a.jpg when a.jpg is listed too), and never two
+        inputs writing the same output (e.g. a.png and a.heic → a.jpg)."""
+        def norm(p):
+            return os.path.normcase(os.path.abspath(p))
+        sources = {norm(i["path"]) for i in self.items.values()}
         tag = (" (compressed)" if s["target"] else " (resized)" if s["max_side"] else " (converted)")
         taken, plans = set(), []
         for iid, item in todo:
@@ -953,13 +957,13 @@ class ConverterApp:
                       else self.v["out_dir"].get().strip())
             stem = os.path.splitext(os.path.basename(src))[0]
             out = os.path.join(folder, f"{stem}.{ext}")
-            if os.path.normcase(os.path.abspath(out)) == os.path.normcase(os.path.abspath(src)):
+            if norm(out) in sources:
                 out = os.path.join(folder, f"{stem}{tag}.{ext}")
             base, n = os.path.splitext(out)[0], 2
-            while os.path.normcase(os.path.abspath(out)) in taken:
+            while norm(out) in taken or norm(out) in sources:
                 out = f"{base} ({n}).{ext}"
                 n += 1
-            taken.add(os.path.normcase(os.path.abspath(out)))
+            taken.add(norm(out))
             plans.append((iid, out, fmt))
         return plans
 
