@@ -17,6 +17,7 @@ Run:
 """
 
 import io
+import math
 import os
 import queue
 import subprocess
@@ -340,13 +341,28 @@ def fit_lossy(im, max_q, target, save):
     if len(low) <= target:
         best, best_q = low, MIN_QUALITY
         lo, hi = MIN_QUALITY + 1, max_q - 1
-        while lo <= hi:  # binary search: size goes up with quality
-            q = (lo + hi) // 2
+        # Size goes up with quality, so close in from both sides, like a binary search. But
+        # each try is a full encode, so first aim at where the target should fall between the
+        # two known sizes: log(size) is close to a straight line against -log(101 - quality),
+        # as the codecs' loss shrinks in proportion to (100 - quality). When an aimed try didn't
+        # narrow the range by half, the next one halves it, so it can't creep along.
+        def bend(quality):
+            return -math.log(101 - quality)
+        fits, over, halve = len(low), len(data), False
+        while lo <= hi:
+            span = hi - lo
+            if halve or over <= fits:
+                q = (lo + hi) // 2
+            else:
+                a, b = bend(lo - 1), bend(hi + 1)
+                x = a + (b - a) * math.log(target / fits) / math.log(over / fits)
+                q = max(lo, min(hi, int(101 - math.exp(-x) + 1e-9)))
             d = save(im, q)
             if len(d) <= target:
-                best, best_q, lo = d, q, q + 1
+                best, best_q, fits, lo = d, q, len(d), q + 1
             else:
-                hi = q - 1
+                over, hi = len(d), q - 1
+            halve = not halve and hi - lo > span / 2
         return best, im.size, [f"quality {best_q}"]
     q = min(max_q, SHRINK_QUALITY)
     data, size = fit_by_shrinking(im, target, lambda img: save(img, q), len(low))
